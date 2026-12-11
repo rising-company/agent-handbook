@@ -1,7 +1,7 @@
 ---
 name: share-screenshot
 description: |
-  Use whenever a GitHub PR changes something a user can see: post the before/after visual story as a PR comment. Upload a screenshot or screen recording to Capture (https://capture.rising.company) and get back a stable image URL plus pasteable markdown, so visual evidence goes straight into a GitHub PR description, issue, or review comment. Also covers turning a .mov/.webm recording into a GIF small enough to upload. Use whenever you have captured an image (an agent-browser screenshot, a chart, a before/after) and need a human reading the PR to see it, rather than leaving it in /tmp. Covers signing in with Rising ID (`capture login`), the account approval step, what the service refuses and why, and the judgement to make before uploading anything.
+  Use whenever a GitHub PR changes something a user can see: post the before/after visual story as a PR comment. Upload a screenshot or screen recording to Capture (https://capture.rising.company) and get back a stable image URL plus pasteable markdown, so visual evidence goes straight into a GitHub PR description, issue, or review comment. Also covers turning a .mov/.webm recording into a GIF small enough to upload. Use whenever you have captured an image (an agent-browser screenshot, a chart, a before/after) and need a human reading the PR to see it, rather than leaving it in /tmp. Also builds a story: one Capture page of captioned screenshots, GIFs and notes appended step by step, linked from the PR, for showing what a branch or session did. Covers signing in with Rising ID (`capture login`), the account approval step, what the service refuses and why, and the judgement to make before uploading anything.
 argument-hint: "[image path], e.g. /tmp/checkout.png, or omit it and the skill will ask what to upload"
 ---
 
@@ -36,7 +36,7 @@ capture whoami
 | What you see | What to do |
 | --- | --- |
 | `command not found` | `npm i -g https://capture.rising.company/capture-cli.tgz` |
-| exit code 3, "not signed in" | `capture login`. It prints a URL and a code. **The person** opens the URL, signs in with Rising ID, checks the code matches, and approves. Show them the URL and code; you can't approve it yourself. |
+| exit code 3, "not signed in" | `capture login`. It prints a URL and a code. **The person** opens the URL, signs in with Rising ID, types the code from the terminal, and approves. Show them the URL and code; you can't approve it yourself. |
 | `status: pending` | The account is waiting for a Capture admin to approve it. Tell the person; uploads fail with exit code 4 until then. Nothing to retry. |
 | `status: suspended` | An admin has suspended uploads for this account. Stop and tell the person. |
 | `status: approved` | Ready. |
@@ -80,9 +80,20 @@ capture --alt "what it shows" <image>        # better: describe it for the reade
 capture --source "rising-company/os#61" <image>   # provenance, recorded, never in the URL
 capture a.png b.png                          # several at once, one markdown line each
 capture --json <image>                       # full response (key, url, bytes) as JSON lines
-capture list                                 # your recent uploads
+capture list                                 # your 20 most recent uploads
+capture list --limit 200 --json              # more, with each upload's `key`
 capture delete <key-or-url>                  # stop serving one
 ```
+
+`capture delete` takes any of these forms of the same upload:
+
+- the URL: `https://capture.rising.company/i/Xk3f…pQ.png`
+- the key: `Xk3f…pQ.png`
+- the key without its extension: `Xk3f…pQ`
+
+It deletes one upload per call, so loop over several. An upload missing from `capture list`
+is probably just older than the limit, so try the delete anyway. A 404 means the key is wrong
+or the upload belongs to someone else.
 
 Prefer real alt text over the file-name default. It's what a screen reader announces and what
 shows if the image fails to load, and `shot-3` tells the reader nothing.
@@ -150,6 +161,71 @@ line `No GIF: <why>` so the reader sees the reason.
 **One story per PR.** A later push posts nothing unless it changed what renders,
 and then posts a short follow-up comment covering only that change.
 
+**Link it from a Capture story**, so the whole sequence reads at one URL and the
+PR description carries the link (see [Stories](#stories-one-page-for-a-pr)). The
+handbook's `pre-push-ui-review` adds each frame to the story as it is shot; if
+you didn't, file the comment on it as one step:
+
+```bash
+PR=$(gh pr view --json number -q .number); REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+export CAPTURE_STORY=$(capture story ensure --title "$(gh pr view --json title -q .title)" --source "$REPO#$PR")
+capture story add --heading "Before and after" --text-file /tmp/story.md
+capture story status done --summary "<one sentence on what changed for the user>"
+capture story pr "$PR"
+```
+
+## Stories: one page for a PR
+
+A **story** is one Capture page, `https://capture.rising.company/s/<id>`, holding captioned
+screenshots, GIFs and notes in order, appended as you work. Use one when a reader needs the
+sequence, not one image: a UI branch's verification pass, a session showing what it did, a
+before/after with several states. There is **one story per branch**: the CLI remembers it in
+the repo's git dir under the branch name.
+
+**A story is for visuals.** The PR and your report carry the prose. Each step is a frame with
+a heading and a line or two on what to look at; the summary sets the context in two or three
+sentences. Leave out logs, diffs and long notes. A branch with nothing on screen gets no story.
+
+```bash
+capture story ensure --title "Checkout: rounding fix" --source "rising-company/os#61"   # prints the URL
+capture story add --heading "Before: total off by a cent" /tmp/before.png
+capture story add --heading "After" --text "Totals match the receipt." /tmp/after.png
+capture story add --heading "Applying a coupon" /tmp/coupon.gif
+capture story status done --summary "Totals now match the receipt."   # or failed
+capture story pr 61                                                     # link it from the PR
+capture story url                                                       # print it again
+```
+
+- `ensure --title T --source REF` returns the branch's story if its source is REF, and starts
+  a new one otherwise, so a branch name reused for another PR gets a fresh story. A failed read
+  exits 1 rather than guess whose story it is. `new` always starts one.
+- `CAPTURE_STORY=<id or URL>` wins over the branch's story in every command; export the URL
+  `ensure` printed when another branch's story may be remembered.
+- `add [image] [--heading T] [--text MD | --text-file F] [--alt T]` uploads the image first
+  (tagged with the story's source), then appends the step. Each call is one step, one image.
+- **Mark it finished** with `status done` (or `failed`): otherwise the page reads *In
+  progress* forever.
+- `pr <number>` puts a `**Visual story:** <url>` line at the top of the PR description (under
+  any attribution header), moving an old line up rather than duplicating it, and makes
+  `<repo>#<number>` the story's source. So a story started before the PR existed (source
+  `<repo>@<branch>`) belongs to the PR afterwards, and `ensure --source <repo>#<number>` finds
+  it. It needs `gh` in a checkout of the PR's repo. A description edit racing it can drop the
+  line; rerun it.
+- `delete [id-or-url]` deletes a story you started. Its images stay until you delete them.
+- Step text takes a small markdown subset: paragraphs, headings, lists, quotes, fenced code,
+  `inline code`, bold, italic, http(s) links, and `![alt](url)` for Capture images (other image
+  URLs become links). Raw HTML shows as text. Text is cut at 20,000 characters; a story holds
+  200 steps.
+- Layout follows the text. Image lines next to each other become a grid of frames captioned
+  by their alt text. A `**Before** …` line with its frames directly beneath, followed by
+  `**After** …` with its frames, sits side by side. So a PR comment filed as a step reads well.
+- The page is Daylight; `?theme=dark` (or its switch) shows Mission and a cookie remembers it.
+  Clicking a frame opens the step's frames as an album: ← → or swipe, Esc to close.
+- Another agent reads a story as JSON at `/s/<id>.json`, with no credential.
+
+Anyone holding the story URL sees every frame and every line of text in it at once, so the
+upload rules above apply to the whole story, not just each image.
+
 ## Exit codes and refusals
 
 | Exit | Server | Meaning | Fix |
@@ -158,9 +234,14 @@ and then posts a short follow-up comment covering only that change.
 | 3 | 401 | not signed in, or token revoked or expired | `capture login` |
 | 4 | 403 `not_approved` | account awaiting admin approval | tell the person; wait |
 | 4 | 403 `suspended` | uploads suspended by an admin | tell the person |
+| 4 | 403 `not_this_token` | `capture delete` on an upload a different token made | the person deletes it on the Uploads page |
+| 1 | 404 `not_found` | `capture delete` with a key that isn't one of yours | check the key against `capture list --json` |
 | 1 | 413 | over 4 MiB (4,194,304 bytes) | shrink it |
 | 1 | 415 | not png / jpeg / webp / gif | **SVG is refused on purpose** because it can carry `<script>`. Re-export as PNG |
-| 1 | 429 | over 30 uploads a minute | wait a minute |
+| 1 | 429 | over 30 uploads (or 120 story writes) a minute | wait a minute |
+| 1 | 404 `not_found` | `capture story …` with an id that doesn't exist (or isn't yours, for delete) | check `capture story url` / `CAPTURE_STORY` |
+| 1 | 422 | story step names an image that was never uploaded, or the story is full | upload through `capture story add <image>`; start a new story |
+| 2 | (none) | `capture story` with no story yet, or a bad flag | `capture story new --title …` or `ensure` |
 
 The server decides the type by sniffing the file's magic bytes, not its extension or the
 `Content-Type` header, so renaming `x.svg` to `x.png` still gets a 415.
@@ -195,7 +276,7 @@ The fix is almost always a shorter clip of just the one interaction. It needs `f
 If the agent can't run commands, the person can connect the MCP server instead:
 `capture mcp install` (runs `claude mcp add` with their token), or create a token at
 https://capture.rising.company/tokens. Tools: `get_context`, `upload_image` (base64),
-`list_uploads`, `delete_upload`. Prefer the CLI when you have a shell, because base64 images
+`list_uploads`, `delete_upload`. Stories are CLI and HTTP only for now. Prefer the CLI when you have a shell, because base64 images
 cost a lot of context.
 
 ## When not to use this

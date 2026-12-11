@@ -18,7 +18,7 @@ This project follows the Rising Company shared architecture. Each decision below
 - [ADR-0012 — Better Auth as central identity (id.rising.company)](adr/0012-better-auth-central-identity.md) — supersedes ADR-0004
 - [ADR-0013 — Every product ships a link preview card](adr/0013-link-preview-card.md)
 - [ADR-0014 — Applicable products ship an MCP server](adr/0014-mcp-server.md) — so products are AI-native; reference: `os`
-- [ADR-0015 — UI pull requests show their change, hosted on Capture](adr/0015-pr-visual-evidence.md) — before/after screenshots and a GIF as a PR comment
+- [ADR-0015 — UI pull requests show their change, hosted on Capture](adr/0015-pr-visual-evidence.md) — before/after screenshots and a GIF as a PR comment, every frame on a Capture story linked from the PR
 - [ADR-0016 — Shared React components in `@rising/ui`, built on Base UI](adr/0016-react-components-base-ui.md) — native elements first; anything with focus or keyboard behaviour starts from Base UI
 - [ADR-0017 — Convex as backend (data, functions, storage)](adr/0017-convex-backend.md) — supersedes ADR-0002 and ADR-0007; identity stays with ADR-0012
 - [ADR-0018 — Design system: tokens in CSS, two themes, three faces](adr/0018-design-tokens-in-css.md) — supersedes ADR-0005; token values come only from [llms.txt](https://design-system.rising.company/llms.txt)
@@ -92,17 +92,19 @@ Apps a user signs into keep an [e2e](https://e2e.com) suite in `tests/e2e/`
 When a PR changes anything a user can see, post its **visual story** as one PR
 comment ([ADR-0015](adr/0015-pr-visual-evidence.md)): one sentence of context,
 **before**, **after**, a **GIF** of the interaction, and the states that matter.
+Every frame also goes on the PR's **Capture story**, one page that shows the
+whole pass in order. The comment and the PR description both link it.
 
 The [`pre-push-ui-review`](skills/pre-push-ui-review/SKILL.md) skill is the
 procedure, end to end:
 
-1. Sign in locally through id.
+1. Sign in locally through id, and start the story (`capture story ensure`).
 2. Add or extend the app's e2e test for the change and run the whole suite ([ADR-0019](adr/0019-repeatable-ui-tests-e2e.md)).
 3. Drive the change with `agent-browser`.
-4. Keep frames in `<git-dir>/claude-ui-frames.md` as you go.
+4. Keep frames in `<git-dir>/claude-ui-frames.md` and on the story as you go.
 5. Record the interaction.
-6. Compose the comment and gate it with `check-visual-story.sh`.
-7. Post it.
+6. Compose the comment, story link first, and gate it with `check-visual-story.sh`.
+7. Post it, mark the story done and link it from the PR (`capture story pr`).
 
 It uploads through [`share-screenshot`](skills/share-screenshot/SKILL.md) to
 <https://capture.rising.company>. Run it once the implementation is done and
@@ -121,4 +123,14 @@ before the push that opens or updates the PR.
 
 Setup, once per machine:
 `npm i -g https://capture.rising.company/capture-cli.tgz && capture login && capture skill install --global`.
+Then make the loop run without anyone remembering it:
+
+- **List the skill**: link `skills/pre-push-ui-review` into your Claude user
+  skills (`$CLAUDE_CONFIG_DIR/skills/` or `~/.claude/skills/`), so Claude offers it.
+- **Remind after a push**: add `skills/pre-push-ui-review/scripts/remind-ui-story.sh`
+  as a user `PostToolUse` hook on `Bash`. When a push or `gh pr create` lands on
+  a non-main branch with UI files, it tells the agent to run this skill. It only
+  reminds, never blocks. Its tests: `remind-ui-story.test.sh`.
+- **Cloud sessions** can't run `capture login`: set `CAPTURE_TOKEN` (from
+  <https://capture.rising.company/tokens>) in the environment instead.
 
