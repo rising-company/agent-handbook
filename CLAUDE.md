@@ -22,6 +22,7 @@ This project follows the Rising Company shared architecture. Each decision below
 - [ADR-0016 — Shared React components in `@rising/ui`, built on Base UI](adr/0016-react-components-base-ui.md) — native elements first; anything with focus or keyboard behaviour starts from Base UI
 - [ADR-0017 — Convex as backend (data, functions, storage)](adr/0017-convex-backend.md) — supersedes ADR-0002 and ADR-0007; identity stays with ADR-0012
 - [ADR-0018 — Design system: tokens in CSS, two themes, three faces](adr/0018-design-tokens-in-css.md) — supersedes ADR-0005; token values come only from [llms.txt](https://design-system.rising.company/llms.txt)
+- [ADR-0019 — Repeatable UI tests with e2e, run in the local pre-push review](adr/0019-repeatable-ui-tests-e2e.md) — each UI PR adds or extends a test in `tests/e2e/` and runs the whole suite locally; agent steps use the Claude Code login; CI stays light
 
 See [`adr/README.md`](adr/README.md) for the full index. Deviating from an ADR is allowed but should add a new ADR that supersedes the old one.
 
@@ -70,6 +71,20 @@ What to verify:
 - If `agent-browser` is unavailable or the change can't be exercised in a browser (e.g. backend-only), say so explicitly rather than claiming UI verification.
 - Keep the frames: the same pass produces the PR's visual story (below), so screenshot as you go rather than shooting it all again later.
 
+### Repeatable UI tests run on e2e
+
+Apps a user signs into keep an [e2e](https://e2e.com) suite in `tests/e2e/`
+([ADR-0019](adr/0019-repeatable-ui-tests-e2e.md)). For a UI change:
+
+- Add or extend a test for it, and watch it fail before you build.
+- Before you push, run the **whole** suite (`npm run test:e2e`). Nothing else
+  runs it. Commit any `.e2e/cache/*.json` the run rewrote.
+- Agent steps drive the UI and exact `expect` checks decide the result. Don't use
+  `agent.assert`, `agent.waitFor` or `agent.extract`.
+- Keep telemetry off: `E2E_TELEMETRY_DISABLED=1`.
+
+`agent-browser` (above) is still how you explore edge cases and shoot frames.
+
 ## Pull requests
 
 ### Before pushing a UI branch, run the `pre-push-ui-review` skill
@@ -82,11 +97,12 @@ The [`pre-push-ui-review`](skills/pre-push-ui-review/SKILL.md) skill is the
 procedure, end to end:
 
 1. Sign in locally through id.
-2. Drive the change with `agent-browser`.
-3. Keep frames in `<git-dir>/claude-ui-frames.md` as you go.
-4. Record the interaction.
-5. Compose the comment and gate it with `check-visual-story.sh`.
-6. Post it.
+2. Add or extend the app's e2e test for the change and run the whole suite ([ADR-0019](adr/0019-repeatable-ui-tests-e2e.md)).
+3. Drive the change with `agent-browser`.
+4. Keep frames in `<git-dir>/claude-ui-frames.md` as you go.
+5. Record the interaction.
+6. Compose the comment and gate it with `check-visual-story.sh`.
+7. Post it.
 
 It uploads through [`share-screenshot`](skills/share-screenshot/SKILL.md) to
 <https://capture.rising.company>. Run it once the implementation is done and

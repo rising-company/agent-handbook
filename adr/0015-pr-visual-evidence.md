@@ -1,6 +1,6 @@
 # ADR-0015 — UI pull requests show their change, hosted on Capture
 
-**Status:** Accepted (2026-10-09)
+**Status:** Accepted (2026-10-09). Amended by [ADR-0019](0019-repeatable-ui-tests-e2e.md): the pre-push review runs the app's e2e suite first.
 
 ## Context
 
