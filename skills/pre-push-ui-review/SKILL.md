@@ -1,7 +1,7 @@
 ---
 name: pre-push-ui-review
 description: |
-  Before pushing a branch or opening a PR that changes anything a user can see in a Rising Company app: add or extend the app's e2e test and run the whole suite (ADR-0019), drive the change end to end with agent-browser as a signed-in user, keep screenshots as you go, record a GIF of the interaction, upload them to Capture, and post the before/after visual story as one PR comment, checked by check-visual-story.sh. Covers signing in through a local id.rising.company (magic link from the dev log, TOTP step-up), the frame ledger that survives handoffs and compaction, owed GIFs, and the agent-browser traps that make a working app look broken. Use when a UI branch is about to be pushed, when opening or updating its PR, or when a reviewer asks to see the change.
+  Before pushing a branch or opening a PR that changes anything a user can see in a Rising Company app: add or extend the app's e2e test and run the whole suite (ADR-0019), drive the change end to end with agent-browser as a signed-in user, keep screenshots as you go, record a GIF of the interaction, upload them to Capture, file every frame on the PR's Capture story (one page linked from the PR description), and post the before/after visual story as one PR comment, checked by check-visual-story.sh. Covers signing in through a local id.rising.company (magic link from the dev log, TOTP step-up), the frame ledger that survives handoffs and compaction, owed GIFs, and the agent-browser traps that make a working app look broken. Use when a UI branch is about to be pushed, when opening or updating its PR, or when a reviewer asks to see the change.
 argument-hint: "[PR number], or omit it and the skill uses the current branch's PR"
 ---
 
@@ -19,6 +19,13 @@ Uploading uses the **`share-screenshot`** skill (`../share-screenshot/SKILL.md`)
 Read its *Read this before you upload* once: anyone with an image URL can view
 the image.
 
+The PR carries the change in two places. The **comment** is the curated
+before/after a reviewer reads first. The **Capture story** (`capture story`,
+share-screenshot § Stories) is the whole pass in order, failures and retries
+included, at one URL that the comment and the PR description both link. A
+Claude cloud session's GitHub connection turns images in a comment into plain
+links, so there the story is the only place the frames render.
+
 ## 0. Is this a UI branch?
 
 A UI branch is one where something renders differently: a new surface **or a fix
@@ -35,13 +42,23 @@ agent-browser skills get core        # the CLI's own version-matched guide; once
 export AGENT_BROWSER_SESSION="$(agent-browser session id --scope worktree --prefix ui-review)"
 capture whoami                       # signed in, and status: approved?
 LEDGER="$(git rev-parse --git-dir)/claude-ui-frames.md"
+REPO="rising-company/<repo>"
+SRC=$(gh pr view --json number -q .number 2>/dev/null) && SRC="#$SRC" || SRC="@$(git branch --show-current)"
+export CAPTURE_STORY=$(capture story ensure --title "<what the branch changes, for a user>" \
+  --source "$REPO$SRC" --summary "<two sentences: what the user was doing, what was wrong or missing>")
 ```
+
+**Start the story now, before the first frame**, so it reads from the
+beginning. `ensure` returns this branch's story when its source matches, or
+starts one. Before the PR exists the source is `<repo>@<branch>`; step 5's
+`capture story pr` moves it to `<repo>#<n>`, so a later round's `ensure` finds
+the same story. Exporting `CAPTURE_STORY` keeps every later call on it.
 
 If `capture whoami` says not signed in, run `capture login`, show the person the
 URL and code, and wait for them to approve. If it says `pending`, the account is
 waiting for a Capture admin. Either way, keep going with steps 2–3: frames saved
-locally can be uploaded later. Say plainly in your report that the story is
-blocked, and why.
+locally can be uploaded, and filed on the story, later. Say plainly in your
+report that the story is blocked, and why.
 
 ## 2. Capture the before, first
 
@@ -153,16 +170,25 @@ free, while re-staging the app tomorrow is not. You need:
 - **the other theme** when colours moved.
 
 Start each alt text with the state it shows (`before`, `after`, `empty`,
-`error`, `390px`). Upload each frame as you go and **append its markdown to the
+`error`, `390px`). Upload each frame as you go, **append its markdown to the
 ledger**, rather than holding it in the conversation, where a handoff or
-compaction loses it:
+compaction loses it, and **file it on the story** as a step with a heading
+saying what to look at:
 
 ```bash
-SRC=$(gh pr view --json number -q .number 2>/dev/null) && SRC="#$SRC" || SRC="@$(git branch --show-current)"
-capture --alt "after — approval page with undo" --source "rising-company/<repo>$SRC" /tmp/after.png >> "$LEDGER"
+frame() {  # frame <file> <alt> <heading> [<one line on what to look at>]
+  local md; md=$(capture --alt "$2" --source "$REPO$SRC" "$1") || return
+  echo "$md" >> "$LEDGER"
+  capture story add --heading "$3" --text "${4:+$4
+}$md" >/dev/null || echo "story: could not add '$3'" >&2
+}
+frame /tmp/after.png "after — approval page with undo" "After: deny can be undone" "Undo shows for ten seconds."
 ```
 
-A refused upload prints nothing on stdout, so nothing is appended.
+The image is uploaded once and the story step embeds the same URL. A refused
+upload prints nothing, so nothing is appended or filed. Failures and retries
+are steps too, one sentence each: they are what a reader who couldn't watch
+most needs. Keep to one frame per milestone.
 
 ### Recording the interaction
 
@@ -174,7 +200,7 @@ agent-browser snapshot -i                    # fresh context: re-read the refs b
 # … perform the one interaction, deliberately, no detours …
 agent-browser record stop
 GIF=$(<share-screenshot's directory>/scripts/to-gif.sh /tmp/rec.webm)
-capture --alt "deny, then undo" --source "rising-company/<repo>$SRC" "$GIF" >> "$LEDGER"
+frame "$GIF" "deny, then undo" "Deny, then undo"
 ```
 
 Keep takes short. GIF size is duration × moving pixels, and the cap is 4 MiB.
@@ -189,7 +215,8 @@ echo "owed: gif — deny, then undo within ten seconds" >> "$LEDGER"
 ## 4. Shoot the owed GIFs against the final UI
 
 Right before pushing, record every `owed: gif` line in the ledger against the UI
-that will merge, append the upload, and delete the owed line. An earlier take
+that will merge, append the upload with `frame` (so it lands on the story too),
+and delete the owed line. An earlier take
 goes stale when the UI moves. Delete an owed line that no longer applies.
 
 ## 5. Compose, check, post
@@ -198,6 +225,7 @@ Write **one PR comment** to a file. It goes in a comment, not the PR body, which
 stays the written summary. Build it from the ledger's frame lines, without
 uploading anything twice, in this order:
 
+0. **The story link**, first: `**Visual story:** $(capture story url)`.
 1. **One sentence of context**: what the user was trying to do, and what was
    wrong or missing.
 2. **Before**, when an existing surface changed.
@@ -210,28 +238,40 @@ tokens or real people's records. Ledger lines starting `owed:` never go in the
 comment.
 
 When the change truly has no interaction (a colour, a label, a static state),
-add a line `No GIF: <why>`. That can't waive an owed GIF.
+add a line `No GIF: <why>`. That can't waive an owed GIF. When the story truly
+couldn't be kept (Capture blocked mid-pass, say), add `No story: <why>`.
 
 ```bash
+PR=$(gh pr view --json number -q .number)
 bash <this skill's directory>/scripts/check-visual-story.sh /tmp/story.md \
-  && gh pr comment --body-file /tmp/story.md \
+  && gh pr comment "$PR" --body-file /tmp/story.md \
+  && capture story status done --summary "<one sentence on what changed for the user>" \
+  && capture story pr "$PR" \
   && rm -f "$LEDGER"
 ```
 
-The check refuses a comment with fewer GIFs than are owed, with none at all and
-no `No GIF:` reason, or with a leaked `owed:` line. If the PR doesn't exist yet,
+The check refuses a comment with no story link and no `No story:` reason,
+with fewer GIFs than are owed, with none at all and no `No GIF:` reason, or
+with a leaked `owed:` line. `capture story status done` stops the page reading
+*In progress* forever (`failed` when the branch was abandoned). `capture story
+pr` puts the `**Visual story:**` line at the top of the PR description and
+makes the PR the story's source. If the PR doesn't exist yet,
 keep `/tmp/story.md` and post it right after `gh pr create`. Deleting the ledger
 once posted stops a branch switch in a shared checkout from handing its frames
 to another branch.
 
 **One story per PR.** A later push posts nothing unless it changed what renders,
 and then posts a short follow-up comment covering only that change, checked the
-same way.
+same way. Its frames go on the same Capture story: step 1's `ensure` finds it,
+because `capture story pr` made the PR its source. Run `capture story status
+done` again after the follow-up.
 
 ## 6. Report
 
 Say which e2e tests you added or changed and that the whole suite passed (or that the app has no suite yet). Tell the person whether the story was posted (with the comment link), is
-waiting for the PR, or is blocked (Capture not signed in or not approved). Say
+waiting for the PR, or is blocked (Capture not signed in or not approved).
+**Put the Capture story URL beside the PR link** (`capture story url`): it is
+the one page that shows the whole pass. Say
 which way the GIF went: shot, owed and shot, or `No GIF:` and why. Mention any
 state you couldn't stage.
 
@@ -239,7 +279,8 @@ state you couldn't stage.
 
 | Script | What | Tests |
 | --- | --- | --- |
-| `scripts/check-visual-story.sh <comment> [<ledger>]` | gate before `gh pr comment` | `check-visual-story.test.sh` |
+| `scripts/check-visual-story.sh <comment> [<ledger>]` | gate before `gh pr comment`: story link, GIFs, no leaked ledger lines | `check-visual-story.test.sh` |
+| `scripts/remind-ui-story.sh` | user `PostToolUse` hook on `Bash`: after a push or PR lands on a UI branch, reminds the agent to run this skill (handbook CLAUDE.md, setup) | `remind-ui-story.test.sh` |
 | `scripts/totp.mjs <base32-key>` | current TOTP code, for id's second-factor prompts | `totp.test.sh` |
 
 Run a script's test after touching it, and check that a new case can fail before

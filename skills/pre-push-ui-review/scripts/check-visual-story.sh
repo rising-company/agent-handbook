@@ -4,7 +4,9 @@
 #
 #   check-visual-story.sh <comment-file> [<frames-file>]
 #
-# The comment passes when it embeds a GIF for every `owed: gif` line in the
+# The comment must link the PR's Capture story (`**Visual story:** <url>/s/<id>`,
+# as `capture story url` prints it), or say why not with `No story: <reason>`.
+# It passes when it also embeds a GIF for every `owed: gif` line in the
 # frames file (at least one), or, when nothing is owed, carries a `No GIF:
 # <reason>` line the reader can see. A stale owed line is deleted from the ledger.
 # frames-file defaults to <git-dir>/claude-ui-frames.md; a missing one owes nothing.
@@ -30,6 +32,13 @@ reason=$(grep -Em1 '^[*_]*No GIF:[*_]*[[:space:]]+[^[:space:]]' "$comment" || tr
 
 if grep -Eq '^owed: ' "$comment"; then
   echo "visual-story: refused: the comment contains an 'owed:' ledger line; those stay in the frames file" >&2
+  exit 1
+fi
+story=$(grep -Eo 'https?://[^/[:space:])]+/s/[A-Za-z0-9_-]{27}([^A-Za-z0-9_-]|$)' "$comment" | head -1 || true)
+no_story=$(grep -Em1 '^[*_]*No story:[*_]*[[:space:]]+[^[:space:]]' "$comment" || true)
+if [[ -z "$story" && -z "$no_story" ]]; then
+  echo "visual-story: refused: no link to the PR's Capture story." >&2
+  echo "  Add '**Visual story:** \$(capture story url)' at the top, or a line 'No story: <why>'." >&2
   exit 1
 fi
 if [[ -n "$reason" && "$owed" -gt 0 ]]; then

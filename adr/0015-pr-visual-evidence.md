@@ -1,6 +1,6 @@
 # ADR-0015 — UI pull requests show their change, hosted on Capture
 
-**Status:** Accepted (2026-10-09). Amended by [ADR-0019](0019-repeatable-ui-tests-e2e.md): the pre-push review runs the app's e2e suite first.
+**Status:** Accepted (2026-10-09). Amended by [ADR-0019](0019-repeatable-ui-tests-e2e.md): the pre-push review runs the app's e2e suite first. Amended 2026-12-11: every frame also goes on a Capture story.
 
 ## Context
 
@@ -46,6 +46,17 @@ before/after "visual story" PR comment for every branch a user can see.
   copy.
 - **One story per PR.** A later push posts a short follow-up only when it
   changed what renders.
+- **Every frame also goes on the PR's Capture story** (amended 2026-12-11;
+  capture ADR-0019). A story is one page at `capture.rising.company/s/<id>`
+  holding the pass in order, failures and retries included. The agent starts
+  it before the first frame (`capture story ensure`), files each frame as it
+  is shot, marks it done, and links it from the PR description (`capture story
+  pr`). The comment opens with the story link, and `check-visual-story.sh`
+  refuses one without it unless a `No story: <why>` line explains. Reasons:
+  a comment is the curated before/after, but a branch that went through several
+  states needs the sequence; and a Claude cloud session's GitHub connection
+  turns images in a comment into plain links, so there the story is the only
+  place the frames render.
 
 ## Consequences
 
