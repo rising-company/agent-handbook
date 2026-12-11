@@ -15,6 +15,10 @@ project. Each item links to the ADR that explains the *why*.
 
 - [ ] **Decided whether a user can see the change.** If not, the PR description
   says so in one line, and the rest of this section doesn't apply.
+- [ ] **e2e suite run locally** ([ADR-0019](../adr/0019-repeatable-ui-tests-e2e.md)):
+  a test in `tests/e2e/` covers the change and was seen failing first; the
+  whole suite passes; rewritten `.e2e/cache/*.json` files are committed and
+  hold demo or seed data only.
 - [ ] **[`pre-push-ui-review`](../skills/pre-push-ui-review/SKILL.md) run**:
   driven end to end with `agent-browser` (golden path and edge cases), with
   frames kept in the ledger as you went.

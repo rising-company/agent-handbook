@@ -117,4 +117,5 @@ The reference projects are [`os`](https://github.com/rising-company/os), [`huddl
 - [ ] `npm run test` green.
 - [ ] `npm run build` succeeds.
 - [ ] **MCP tools exercised with a real MCP client** if the change touches a tool, its inputs or its outputs.
+- [ ] **e2e suite set up** ([ADR-0019](../adr/0019-repeatable-ui-tests-e2e.md)): `e2e.config.ts` with the `claudeCode()` executor, exact-pinned e2e packages, `tests/e2e/` with a sign-in setup and a smoke test, telemetry off, `test:e2e` script. Apps with no sign-in say in CLAUDE.md whether they have a suite.
 - [ ] **UI verified end-to-end** with the `agent-browser` skill — golden path *and* edge cases (see `CLAUDE.md`). If the change is backend-only, say so explicitly.

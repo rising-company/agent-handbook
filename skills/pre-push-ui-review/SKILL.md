@@ -1,7 +1,7 @@
 ---
 name: pre-push-ui-review
 description: |
-  Before pushing a branch or opening a PR that changes anything a user can see in a Rising Company app: drive the change end to end with agent-browser as a signed-in user, keep screenshots as you go, record a GIF of the interaction, upload them to Capture, and post the before/after visual story as one PR comment, checked by check-visual-story.sh. Covers signing in through a local id.rising.company (magic link from the dev log, TOTP step-up), the frame ledger that survives handoffs and compaction, owed GIFs, and the agent-browser traps that make a working app look broken. Use when a UI branch is about to be pushed, when opening or updating its PR, or when a reviewer asks to see the change.
+  Before pushing a branch or opening a PR that changes anything a user can see in a Rising Company app: add or extend the app's e2e test and run the whole suite (ADR-0019), drive the change end to end with agent-browser as a signed-in user, keep screenshots as you go, record a GIF of the interaction, upload them to Capture, and post the before/after visual story as one PR comment, checked by check-visual-story.sh. Covers signing in through a local id.rising.company (magic link from the dev log, TOTP step-up), the frame ledger that survives handoffs and compaction, owed GIFs, and the agent-browser traps that make a working app look broken. Use when a UI branch is about to be pushed, when opening or updating its PR, or when a reviewer asks to see the change.
 argument-hint: "[PR number], or omit it and the skill uses the current branch's PR"
 ---
 
@@ -95,6 +95,27 @@ Use a per-run address so first-visit provisioning is exercised. Use a fixed one
   ```bash
   node <this skill's directory>/scripts/totp.mjs <key>
   ```
+
+### Run the e2e suite (ADR-0019)
+
+Apps with an e2e suite in `tests/e2e/` verify the change there first:
+
+```bash
+export E2E_TELEMETRY_DISABLED=1
+npx e2e run tests/e2e/<the test for this change>.e2e.ts   # write it first, and see it fail
+npm run test:e2e                                          # then the whole suite, which re-records stale steps
+git status --short .e2e/cache                             # read new entries (demo data only), commit them with the change
+```
+
+- Agent steps (`agent.act`) run on your Claude Code login. Exact `expect`
+  checks decide the result. Don't use `agent.assert`, `waitFor` or `extract`.
+- A failing replay re-plans on a plain run. Fix the app, not the test, when an
+  exact check fails.
+- Say in the report which tests you added and that the whole suite passed. If
+  the app has no suite yet, say so.
+
+Then use `agent-browser` for what the suite doesn't cover: edge cases you're
+exploring, and the frames below.
 
 ### Proving what you did
 
@@ -209,7 +230,7 @@ same way.
 
 ## 6. Report
 
-Tell the person whether the story was posted (with the comment link), is
+Say which e2e tests you added or changed and that the whole suite passed (or that the app has no suite yet). Tell the person whether the story was posted (with the comment link), is
 waiting for the PR, or is blocked (Capture not signed in or not approved). Say
 which way the GIF went: shot, owed and shot, or `No GIF:` and why. Mention any
 state you couldn't stage.
